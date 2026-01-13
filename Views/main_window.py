@@ -27,7 +27,101 @@ from pathlib import Path
 # PROJECT IMPORTS
 from views.add_contact_dialog import AddContactDialog
 
+from PySide6.QtWidgets import QPushButton, QStyleOptionButton, QStyle
+from PySide6.QtCore import QPropertyAnimation, QEasingCurve, Property
+from PySide6.QtGui import QPainter
 
+class AnimatedHoverButton(QPushButton):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self._scale = 1.0
+
+        self.anim = QPropertyAnimation(self, b"scale", self)
+        self.anim.setDuration(220)
+        self.anim.setEasingCurve(QEasingCurve.OutBack)
+
+        self._apply_base_style()
+
+    # ----- SCALE PROPERTY -----
+    def getScale(self):
+        return self._scale
+
+    def setScale(self, value):
+        self._scale = value
+        self.update()
+
+    scale = Property(float, getScale, setScale)
+
+    # ----- EVENTS -----
+    def enterEvent(self, event):
+        self.anim.stop()
+        self.anim.setStartValue(self._scale)
+        self.anim.setEndValue(1.15)
+        self.anim.start()
+
+        self._apply_hover_style()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.anim.stop()
+        self.anim.setStartValue(self._scale)
+        self.anim.setEndValue(1.0)
+        self.anim.start()
+
+        self._apply_base_style()
+        super().leaveEvent(event)
+
+    # ----- PAINT -----
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        painter.save()
+
+        w = self.width()
+        h = self.height()
+
+        painter.translate(w / 2, h / 2)
+        painter.scale(self._scale, self._scale)
+        painter.translate(-w / 2, -h / 2)
+
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+
+        self.style().drawControl(QStyle.CE_PushButton, option, painter, self)
+
+        painter.restore()
+
+    # ----- STYLES -----
+    def _apply_base_style(self):
+        self.setStyleSheet("""
+            QPushButton {
+                background-color: #FBFBFB;
+                color: #c31432;
+                border: 2px solid #c31432;
+                border-radius: 6px;
+            }
+        """)
+
+    def _apply_hover_style(self):
+        self.setStyleSheet("""
+            QPushButton {
+                color: white;
+                border: 2px solid #c31432;
+                background: qlineargradient(
+                    x1:0, y1:0, x2:0, y2:1,
+                    stop:0 #d92b4a,
+                    stop:1 #9e1028
+                );
+            }
+        """)
+
+
+
+
+
+# MAIN WINDOW CLASS
 class VegaUI(QMainWindow):
     def __init__(self, assets_images: Path, assets_text: Path, on_text, on_voice):
 
@@ -111,11 +205,10 @@ class VegaUI(QMainWindow):
             pass
 
         # ===== TEXT ACTION BUTTONS =====
-        self.copy_button = QPushButton()
+        self.copy_button = AnimatedHoverButton()
         self.copy_button.setIcon(QIcon(str(self.assets_images / "copy.png")))
         self.copy_button.setIconSize(QSize(36, 36))
         self.copy_button.setFixedSize(40, 40)
-        self.copy_button.setToolTip("Copy")
         self.copy_button.clicked.connect(self._copy_text)
 
         self.clear_button = QPushButton()
