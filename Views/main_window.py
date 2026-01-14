@@ -40,7 +40,6 @@ class HoverTitle(QWidget):
     def __init__(self, text: str, parent=None):
         super().__init__(parent)
 
-        # DESACTIVAR PINTADO DEL WIDGET
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_NoSystemBackground)
         self.setStyleSheet("background: transparent; border: none;")
@@ -48,18 +47,18 @@ class HoverTitle(QWidget):
 
         font = QFont("Segoe UI", 64, QFont.Bold)
 
-        # --- sombra ---
+        # ---- sombra ----
         self.shadow = QLabel(text, self)
         self.shadow.setFont(font)
         self.shadow.setStyleSheet("""
-            color: #ebd3d3;
+            color: rgba(235, 211, 211, 200);
             background: transparent;
             border: none;
             letter-spacing: 2px;
         """)
         self.shadow.adjustSize()
 
-        # --- texto principal ---
+        # ---- texto principal ----
         self.main = QLabel(text, self)
         self.main.setFont(font)
         self.main.setStyleSheet("""
@@ -70,97 +69,119 @@ class HoverTitle(QWidget):
         """)
         self.main.adjustSize()
 
-        # margen REAL para que nunca se corte
-        margin = 20
-
+        margin = 28
         w = self.main.width() + margin * 2
         h = self.main.height() + margin * 2
         self.setFixedSize(w, h)
 
-        # centrar textos
         cx = (w - self.main.width()) // 2
         cy = (h - self.main.height()) // 2
 
         self.base_main_pos = QPoint(cx, cy)
         self.base_shadow_pos = QPoint(cx + 3, cy + 3)
 
-        self.shadow.move(self.base_shadow_pos)
         self.main.move(self.base_main_pos)
+        self.shadow.move(self.base_shadow_pos)
 
-        # orden de pintado (crítico)
         self.shadow.lower()
         self.main.raise_()
 
-        # animaciones
         self.anim_main = QPropertyAnimation(self.main, b"pos", self)
         self.anim_shadow = QPropertyAnimation(self.shadow, b"pos", self)
 
         for anim in (self.anim_main, self.anim_shadow):
             anim.setDuration(220)
             anim.setEasingCurve(QEasingCurve.OutCubic)
-        
-        self._hovered = False
 
+        self._hover_progress = 0.0
 
-    def enterEvent(self, event):
-        self._hovered = True
+        self.anim_progress = QPropertyAnimation(self, b"hoverProgress", self)
+        self.anim_progress.setDuration(220)
+        self.anim_progress.setEasingCurve(QEasingCurve.OutCubic)
+
+    # ---- hoverProgress property ----
+    def getHoverProgress(self):
+        return self._hover_progress
+
+    def setHoverProgress(self, value):
+        self._hover_progress = value
         self.update()
 
+    hoverProgress = Property(float, getHoverProgress, setHoverProgress)
+
+    # ---- events ----
+    def enterEvent(self, event):
         self.anim_main.stop()
         self.anim_shadow.stop()
+        self.anim_progress.stop()
 
         self.anim_main.setEndValue(self.base_main_pos + QPoint(-4, -4))
         self.anim_shadow.setEndValue(self.base_shadow_pos + QPoint(6, 6))
 
+        self.anim_progress.setStartValue(self._hover_progress)
+        self.anim_progress.setEndValue(1.0)
+
         self.anim_main.start()
         self.anim_shadow.start()
+        self.anim_progress.start()
 
         super().enterEvent(event)
 
     def leaveEvent(self, event):
-        self._hovered = False
-        self.update()
-
         self.anim_main.stop()
         self.anim_shadow.stop()
+        self.anim_progress.stop()
 
         self.anim_main.setEndValue(self.base_main_pos)
         self.anim_shadow.setEndValue(self.base_shadow_pos)
 
+        self.anim_progress.setStartValue(self._hover_progress)
+        self.anim_progress.setEndValue(0.0)
+
         self.anim_main.start()
         self.anim_shadow.start()
+        self.anim_progress.start()
 
         super().leaveEvent(event)
 
+    # ---- paint ----
     def paintEvent(self, event):
         super().paintEvent(event)
 
-        if not self._hovered:
+        if self._hover_progress <= 0.0:
             return
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
 
+        alpha = int(220 * self._hover_progress)
         pen = painter.pen()
-        pen.setWidth(2)
-        pen.setColor(QColor(246, 36, 54, 180))  # rojo VEGA suave
+        pen.setWidth(5)
+        pen.setColor(QColor(246, 36, 54, alpha))
         painter.setPen(pen)
 
-        length = 14
-        offset = 6
+        # tamaño proporcional al texto
+        length = int(14 + 6 * self._hover_progress)
 
-        w = self.width()
-        h = self.height()
+        # desplazamiento en la misma diagonal que el texto
+        diag = int(18 * self._hover_progress)
 
-        # ┌ esquina superior izquierda
-        painter.drawLine(offset, offset, offset + length, offset)
-        painter.drawLine(offset, offset, offset, offset + length)
+        # 🔴 ESQUINA SUPERIOR IZQUIERDA (referenciada al texto)
+        x_tl = self.base_main_pos.x() - diag
+        y_tl = self.base_main_pos.y() - diag
 
-        # ┘ esquina inferior derecha
-        painter.drawLine(w - offset, h - offset,
-                        w - offset - length, h - offset)
-        painter.drawLine(w - offset, h - offset,
-                        w - offset, h - offset - length)
+        painter.drawLine(x_tl, y_tl, x_tl + length, y_tl)
+        painter.drawLine(x_tl, y_tl, x_tl, y_tl + length)
+
+        # 🔴 ESQUINA INFERIOR DERECHA (referenciada a la sombra)
+        x_br = self.base_shadow_pos.x() + self.main.width() + diag
+        y_br = self.base_shadow_pos.y() + self.main.height() + diag
+
+        painter.drawLine(x_br, y_br, x_br - length, y_br)
+        painter.drawLine(x_br, y_br, x_br, y_br - length)
+
+
+
 
 
 
@@ -245,7 +266,7 @@ class AnimatedHoverButton(QPushButton):
 
         painter.restore()
 
-    # ---------- STYLES ----------
+
     def _apply_base_style(self):
         self.setStyleSheet("""
             QPushButton {
@@ -269,6 +290,97 @@ class AnimatedHoverButton(QPushButton):
             }
         """)
 
+
+
+class AnimatedVoiceButton(QPushButton):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self._scale = 1.0
+        self._rotation = 0.0
+
+        self.anim_scale = QPropertyAnimation(self, b"scale", self)
+        self.anim_scale.setDuration(220)
+        self.anim_scale.setEasingCurve(QEasingCurve.OutCubic)
+
+        self.anim_rotation = QPropertyAnimation(self, b"rotation", self)
+        self.anim_rotation.setDuration(220)
+        self.anim_rotation.setEasingCurve(QEasingCurve.OutCubic)
+
+        self.setStyleSheet("""
+            QPushButton {
+                border: none;
+                background: transparent;
+            }
+        """)
+
+    # ---------- SCALE ----------
+    def getScale(self):
+        return self._scale
+
+    def setScale(self, value):
+        self._scale = value
+        self.update()
+
+    scale = Property(float, getScale, setScale)
+
+    # ---------- ROTATION ----------
+    def getRotation(self):
+        return self._rotation
+
+    def setRotation(self, value):
+        self._rotation = value
+        self.update()
+
+    rotation = Property(float, getRotation, setRotation)
+
+    # ---------- EVENTS ----------
+    def enterEvent(self, event):
+        self.anim_scale.stop()
+        self.anim_rotation.stop()
+
+        self.anim_scale.setStartValue(self._scale)
+        self.anim_scale.setEndValue(1.15)
+
+        self.anim_rotation.setStartValue(self._rotation)
+        self.anim_rotation.setEndValue(180)
+
+        self.anim_scale.start()
+        self.anim_rotation.start()
+
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.anim_scale.stop()
+        self.anim_rotation.stop()
+
+        self.anim_scale.setStartValue(self._scale)
+        self.anim_scale.setEndValue(1.0)
+
+        self.anim_rotation.setStartValue(self._rotation)
+        self.anim_rotation.setEndValue(0)
+
+        self.anim_scale.start()
+        self.anim_rotation.start()
+
+        super().leaveEvent(event)
+
+    # ---------- PAINT ----------
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        w = self.width()
+        h = self.height()
+
+        painter.translate(w / 2, h / 2)
+        painter.rotate(self._rotation)
+        painter.scale(self._scale, self._scale)
+        painter.translate(-w / 2, -h / 2)
+
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        self.style().drawControl(QStyle.CE_PushButton, option, painter, self)
 
 
 
@@ -342,7 +454,7 @@ class VegaUI(QMainWindow):
 
         # ===== VOICE BUTTON =====
         try:
-            self.voice_button = QPushButton()
+            self.voice_button = AnimatedVoiceButton()
             self.voice_button.setIcon(self.voice_icon_idle)
             self.voice_button.setFixedSize(140, 140)
             self.voice_button.setIconSize(QSize(120, 120))
