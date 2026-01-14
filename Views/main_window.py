@@ -27,11 +27,145 @@ from pathlib import Path
 # PROJECT IMPORTS
 from views.add_contact_dialog import AddContactDialog
 
-from PySide6.QtWidgets import QPushButton, QStyleOptionButton, QStyle
+from PySide6.QtWidgets import QPushButton, QStyleOptionButton, QStyle, QGraphicsDropShadowEffect, QStackedLayout
 from PySide6.QtCore import QPropertyAnimation, QEasingCurve, Property
 from PySide6.QtGui import QPainter, QIcon
 
+from PySide6.QtWidgets import QWidget, QLabel
+from PySide6.QtCore import QPropertyAnimation, QPoint, QEasingCurve
+from PySide6.QtGui import QFont
 
+
+class HoverTitle(QWidget):
+    def __init__(self, text: str, parent=None):
+        super().__init__(parent)
+
+        # DESACTIVAR PINTADO DEL WIDGET
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        self.setStyleSheet("background: transparent; border: none;")
+        self.setMouseTracking(True)
+
+        font = QFont("Segoe UI", 64, QFont.Bold)
+
+        # --- sombra ---
+        self.shadow = QLabel(text, self)
+        self.shadow.setFont(font)
+        self.shadow.setStyleSheet("""
+            color: #ebd3d3;
+            background: transparent;
+            border: none;
+            letter-spacing: 2px;
+        """)
+        self.shadow.adjustSize()
+
+        # --- texto principal ---
+        self.main = QLabel(text, self)
+        self.main.setFont(font)
+        self.main.setStyleSheet("""
+            color: #F62436;
+            background: transparent;
+            border: none;
+            letter-spacing: 2px;
+        """)
+        self.main.adjustSize()
+
+        # margen REAL para que nunca se corte
+        margin = 20
+
+        w = self.main.width() + margin * 2
+        h = self.main.height() + margin * 2
+        self.setFixedSize(w, h)
+
+        # centrar textos
+        cx = (w - self.main.width()) // 2
+        cy = (h - self.main.height()) // 2
+
+        self.base_main_pos = QPoint(cx, cy)
+        self.base_shadow_pos = QPoint(cx + 3, cy + 3)
+
+        self.shadow.move(self.base_shadow_pos)
+        self.main.move(self.base_main_pos)
+
+        # orden de pintado (crítico)
+        self.shadow.lower()
+        self.main.raise_()
+
+        # animaciones
+        self.anim_main = QPropertyAnimation(self.main, b"pos", self)
+        self.anim_shadow = QPropertyAnimation(self.shadow, b"pos", self)
+
+        for anim in (self.anim_main, self.anim_shadow):
+            anim.setDuration(220)
+            anim.setEasingCurve(QEasingCurve.OutCubic)
+        
+        self._hovered = False
+
+
+    def enterEvent(self, event):
+        self._hovered = True
+        self.update()
+
+        self.anim_main.stop()
+        self.anim_shadow.stop()
+
+        self.anim_main.setEndValue(self.base_main_pos + QPoint(-4, -4))
+        self.anim_shadow.setEndValue(self.base_shadow_pos + QPoint(6, 6))
+
+        self.anim_main.start()
+        self.anim_shadow.start()
+
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hovered = False
+        self.update()
+
+        self.anim_main.stop()
+        self.anim_shadow.stop()
+
+        self.anim_main.setEndValue(self.base_main_pos)
+        self.anim_shadow.setEndValue(self.base_shadow_pos)
+
+        self.anim_main.start()
+        self.anim_shadow.start()
+
+        super().leaveEvent(event)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+
+        if not self._hovered:
+            return
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        pen = painter.pen()
+        pen.setWidth(2)
+        pen.setColor(QColor(246, 36, 54, 180))  # rojo VEGA suave
+        painter.setPen(pen)
+
+        length = 14
+        offset = 6
+
+        w = self.width()
+        h = self.height()
+
+        # ┌ esquina superior izquierda
+        painter.drawLine(offset, offset, offset + length, offset)
+        painter.drawLine(offset, offset, offset, offset + length)
+
+        # ┘ esquina inferior derecha
+        painter.drawLine(w - offset, h - offset,
+                        w - offset - length, h - offset)
+        painter.drawLine(w - offset, h - offset,
+                        w - offset, h - offset - length)
+
+
+
+
+# ANIMATED HOVER BUTTON CLASS
 class AnimatedHoverButton(QPushButton):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -197,12 +331,14 @@ class VegaUI(QMainWindow):
         shadow.setColor(QColor(195, 20, 50, 140))
         panel.setGraphicsEffect(shadow)
 
-        # ===== TITLE =====
-        title = QLabel("VEGA")
-        title.setAlignment(Qt.AlignCenter)
-        title.setFont(QFont("Impact", 70))
-        title.setStyleSheet("color: #c31432;")
-        panel_layout.addWidget(title)
+        # ===== TITLE  =====
+        title = HoverTitle("VEGA")
+        panel_layout.addWidget(title, alignment=Qt.AlignCenter)
+        panel_layout.addSpacing(6)
+
+
+
+
 
         # ===== VOICE BUTTON =====
         try:
@@ -323,15 +459,20 @@ class VegaUI(QMainWindow):
 
 
         # ===== SEND BUTTON =====
-        send_button = QPushButton("Send")
+        send_button = AnimatedHoverButton("Send")
+        send_button.setFixedHeight(40)
+        send_button.setFixedWidth(100)
         send_button.setStyleSheet("""
-            background-color: #c31432;
-            color: white;
-            font-weight: bold;
-            border: 2px solid #8e0f25;
-            border-radius: 6px;
-            padding: 6px 12px;
+            QPushButton {
+                background-color: #c31432;
+                color: white;
+                font-weight: bold;
+                border: 2px solid #8e0f25;
+                border-radius: 6px;
+                padding: 6px 16px;
+            }
         """)
+
         send_button.clicked.connect(self._send_text)
         input_bar.addWidget(send_button)
 
