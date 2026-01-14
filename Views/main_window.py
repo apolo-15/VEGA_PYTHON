@@ -29,21 +29,24 @@ from views.add_contact_dialog import AddContactDialog
 
 from PySide6.QtWidgets import QPushButton, QStyleOptionButton, QStyle
 from PySide6.QtCore import QPropertyAnimation, QEasingCurve, Property
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QPainter, QIcon
+
 
 class AnimatedHoverButton(QPushButton):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         self._scale = 1.0
+        self._icon_base: QIcon | None = None
+        self._icon_hover: QIcon | None = None
 
         self.anim = QPropertyAnimation(self, b"scale", self)
-        self.anim.setDuration(220)
+        self.anim.setDuration(100)
         self.anim.setEasingCurve(QEasingCurve.OutBack)
 
         self._apply_base_style()
 
-    # ----- SCALE PROPERTY -----
+    # ---------- SCALE PROPERTY ----------
     def getScale(self):
         return self._scale
 
@@ -53,12 +56,24 @@ class AnimatedHoverButton(QPushButton):
 
     scale = Property(float, getScale, setScale)
 
-    # ----- EVENTS -----
+    # ---------- PUBLIC API ----------
+    def setHoverIcons(self, base_icon: QIcon, hover_icon: QIcon):
+        """
+        Define the normal and hover icons for the button.
+        """
+        self._icon_base = base_icon
+        self._icon_hover = hover_icon
+        self.setIcon(base_icon)
+
+    # ---------- EVENTS ----------
     def enterEvent(self, event):
         self.anim.stop()
         self.anim.setStartValue(self._scale)
         self.anim.setEndValue(1.15)
         self.anim.start()
+
+        if self._icon_hover:
+            self.setIcon(self._icon_hover)
 
         self._apply_hover_style()
         super().enterEvent(event)
@@ -69,10 +84,13 @@ class AnimatedHoverButton(QPushButton):
         self.anim.setEndValue(1.0)
         self.anim.start()
 
+        if self._icon_base:
+            self.setIcon(self._icon_base)
+
         self._apply_base_style()
         super().leaveEvent(event)
 
-    # ----- PAINT -----
+    # ---------- PAINT ----------
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -93,7 +111,7 @@ class AnimatedHoverButton(QPushButton):
 
         painter.restore()
 
-    # ----- STYLES -----
+    # ---------- STYLES ----------
     def _apply_base_style(self):
         self.setStyleSheet("""
             QPushButton {
@@ -206,27 +224,33 @@ class VegaUI(QMainWindow):
 
         # ===== TEXT ACTION BUTTONS =====
         self.copy_button = AnimatedHoverButton()
-        self.copy_button.setIcon(QIcon(str(self.assets_images / "copy.png")))
         self.copy_button.setIconSize(QSize(36, 36))
         self.copy_button.setFixedSize(40, 40)
+        self.copy_button.setHoverIcons(
+            QIcon(str(self.assets_images / "copy_red.png")),
+            QIcon(str(self.assets_images / "copy_white.png"))
+        )
+
         self.copy_button.clicked.connect(self._copy_text)
 
-        self.clear_button = QPushButton()
-        self.clear_button.setIcon(QIcon(str(self.assets_images / "delete.png")))
+        self.clear_button = AnimatedHoverButton()
         self.clear_button.setIconSize(QSize(36, 36))
         self.clear_button.setFixedSize(40, 40)
-        self.clear_button.setToolTip("Clear")
+        self.clear_button.setHoverIcons(
+            QIcon(str(self.assets_images / "delete_red.png")),
+            QIcon(str(self.assets_images / "delete_white.png"))
+        )
         self.clear_button.clicked.connect(self._clear_text)
 
 
         # ===== ADD CONTACT BUTTON =====
-        self.add_contact_button = QPushButton()
-        self.add_contact_button.setIcon(
-            QIcon(str(self.assets_images / "add_contact.png"))
-        )
+        self.add_contact_button = AnimatedHoverButton()
         self.add_contact_button.setIconSize(QSize(36, 36))
         self.add_contact_button.setFixedSize(40, 40)
-        self.add_contact_button.setToolTip("Add contact")
+        self.add_contact_button.setHoverIcons(
+            QIcon(str(self.assets_images / "add_contact_red.png")),
+            QIcon(str(self.assets_images / "add_contact_white.png"))
+        )
         self.add_contact_button.clicked.connect(self._open_add_contact_dialog)
 
 
