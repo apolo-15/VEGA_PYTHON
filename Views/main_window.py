@@ -7,35 +7,43 @@
 
 
 # LIBRARY IMPORTS
-from PySide6.QtWidgets import (
-    QMainWindow,
-    QWidget,
-    QLabel,
-    QPushButton,
-    QTextEdit,
-    QLineEdit,
-    QVBoxLayout,
-    QHBoxLayout,
-    QGraphicsDropShadowEffect,
-    QApplication,
-)
-from PySide6.QtGui import QPixmap, QFont, QIcon, QColor
-from PySide6.QtCore import Qt, QSize
 from pathlib import Path
 
+from PySide6.QtWidgets import (
+    QApplication,
+    QGraphicsDropShadowEffect,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+    QStyleOptionButton,
+    QStyle,
+)
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QPainter,
+    QPixmap,
+)
+from PySide6.QtCore import (
+    Qt,
+    QSize,
+    QPoint,
+    QPropertyAnimation,
+    QEasingCurve,
+    Property,
+)
 
 # PROJECT IMPORTS
 from views.add_contact_dialog import AddContactDialog
 
-from PySide6.QtWidgets import QPushButton, QStyleOptionButton, QStyle, QGraphicsDropShadowEffect, QStackedLayout
-from PySide6.QtCore import QPropertyAnimation, QEasingCurve, Property
-from PySide6.QtGui import QPainter, QIcon
 
-from PySide6.QtWidgets import QWidget, QLabel
-from PySide6.QtCore import QPropertyAnimation, QPoint, QEasingCurve
-from PySide6.QtGui import QFont
-
-
+# HOVER TITLE CLASS
 class HoverTitle(QWidget):
     def __init__(self, text: str, parent=None):
         super().__init__(parent)
@@ -181,7 +189,70 @@ class HoverTitle(QWidget):
         painter.drawLine(x_br, y_br, x_br, y_br - length)
 
 
+# ANIMATED CORNER WRAPPER  CLASS
+class CornerWrapper(QWidget):
+    def __init__(self, button: QPushButton, margin: int = 8, parent=None):
+        super().__init__(parent)
 
+        self.button = button
+        self.margin = margin
+        self._hover = False
+
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setMouseTracking(True)
+
+        # tamaño del wrapper = botón + margen
+        self.setFixedSize(
+            button.width() + margin * 2,
+            button.height() + margin * 2
+        )
+
+        button.setParent(self)
+        button.move(margin, margin)
+
+    # ---- hover simple y fiable ----
+    def enterEvent(self, event):
+        self._hover = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    # ---- paint esquinas ----
+    def paintEvent(self, event):
+        if not self._hover:
+            return
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        pen = painter.pen()
+        pen.setWidth(4)
+        pen.setColor(QColor(158, 16, 40))
+        painter.setPen(pen)
+
+        length = 14
+        m = 4
+        w, h = self.width(), self.height()
+
+        # ┌
+        painter.drawLine(m, m, m + length, m)
+        painter.drawLine(m, m, m, m + length)
+
+        # ┐
+        painter.drawLine(w - m, m, w - m - length, m)
+        painter.drawLine(w - m, m, w - m, m + length)
+
+        # └
+        painter.drawLine(m, h - m, m + length, h - m)
+        painter.drawLine(m, h - m, m, h - m - length)
+
+        # ┘
+        painter.drawLine(w - m, h - m, w - m - length, h - m)
+        painter.drawLine(w - m, h - m, w - m, h - m - length)
 
 
 
@@ -195,13 +266,14 @@ class AnimatedHoverButton(QPushButton):
         self._icon_base: QIcon | None = None
         self._icon_hover: QIcon | None = None
 
-        self.anim = QPropertyAnimation(self, b"scale", self)
-        self.anim.setDuration(100)
-        self.anim.setEasingCurve(QEasingCurve.OutBack)
+        # animación de escala
+        self.anim_scale = QPropertyAnimation(self, b"scale", self)
+        self.anim_scale.setDuration(100)
+        self.anim_scale.setEasingCurve(QEasingCurve.OutBack)
 
         self._apply_base_style()
 
-    # ---------- SCALE PROPERTY ----------
+    # ---------- SCALE ----------
     def getScale(self):
         return self._scale
 
@@ -213,19 +285,16 @@ class AnimatedHoverButton(QPushButton):
 
     # ---------- PUBLIC API ----------
     def setHoverIcons(self, base_icon: QIcon, hover_icon: QIcon):
-        """
-        Define the normal and hover icons for the button.
-        """
         self._icon_base = base_icon
         self._icon_hover = hover_icon
         self.setIcon(base_icon)
 
     # ---------- EVENTS ----------
     def enterEvent(self, event):
-        self.anim.stop()
-        self.anim.setStartValue(self._scale)
-        self.anim.setEndValue(1.15)
-        self.anim.start()
+        self.anim_scale.stop()
+        self.anim_scale.setStartValue(self._scale)
+        self.anim_scale.setEndValue(1.15)
+        self.anim_scale.start()
 
         if self._icon_hover:
             self.setIcon(self._icon_hover)
@@ -234,10 +303,10 @@ class AnimatedHoverButton(QPushButton):
         super().enterEvent(event)
 
     def leaveEvent(self, event):
-        self.anim.stop()
-        self.anim.setStartValue(self._scale)
-        self.anim.setEndValue(1.0)
-        self.anim.start()
+        self.anim_scale.stop()
+        self.anim_scale.setStartValue(self._scale)
+        self.anim_scale.setEndValue(1.0)
+        self.anim_scale.start()
 
         if self._icon_base:
             self.setIcon(self._icon_base)
@@ -250,8 +319,6 @@ class AnimatedHoverButton(QPushButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
 
-        painter.save()
-
         w = self.width()
         h = self.height()
 
@@ -261,12 +328,9 @@ class AnimatedHoverButton(QPushButton):
 
         option = QStyleOptionButton()
         self.initStyleOption(option)
-
         self.style().drawControl(QStyle.CE_PushButton, option, painter, self)
 
-        painter.restore()
-
-
+    # ---------- STYLES ----------
     def _apply_base_style(self):
         self.setStyleSheet("""
             QPushButton {
@@ -292,6 +356,8 @@ class AnimatedHoverButton(QPushButton):
 
 
 
+
+# ANIMATED VOICE BUTTON CLASS
 class AnimatedVoiceButton(QPushButton):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -304,7 +370,7 @@ class AnimatedVoiceButton(QPushButton):
         self.anim_scale.setEasingCurve(QEasingCurve.OutCubic)
 
         self.anim_rotation = QPropertyAnimation(self, b"rotation", self)
-        self.anim_rotation.setDuration(220)
+        self.anim_rotation.setDuration(440)
         self.anim_rotation.setEasingCurve(QEasingCurve.OutCubic)
 
         self.setStyleSheet("""
@@ -343,7 +409,7 @@ class AnimatedVoiceButton(QPushButton):
         self.anim_scale.setEndValue(1.15)
 
         self.anim_rotation.setStartValue(self._rotation)
-        self.anim_rotation.setEndValue(180)
+        self.anim_rotation.setEndValue(360)
 
         self.anim_scale.start()
         self.anim_rotation.start()
@@ -471,77 +537,88 @@ class VegaUI(QMainWindow):
             pass
 
         # ===== TEXT ACTION BUTTONS =====
-        self.copy_button = AnimatedHoverButton()
-        self.copy_button.setIconSize(QSize(36, 36))
-        self.copy_button.setFixedSize(40, 40)
-        self.copy_button.setHoverIcons(
-            QIcon(str(self.assets_images / "copy_red.png")),
-            QIcon(str(self.assets_images / "copy_white.png"))
+        # --- COPY BUTTON ---
+
+        copy_btn = AnimatedHoverButton()
+        copy_btn.setIconSize(QSize(36, 36))
+        copy_btn.setFixedSize(40, 40)
+        copy_btn.setHoverIcons(
+        QIcon(str(self.assets_images / "copy_red.png")),
+        QIcon(str(self.assets_images / "copy_white.png"))
         )
+        copy_btn.clicked.connect(self._copy_text)
 
-        self.copy_button.clicked.connect(self._copy_text)
+        self.copy_button = CornerWrapper(copy_btn)
 
-        self.clear_button = AnimatedHoverButton()
-        self.clear_button.setIconSize(QSize(36, 36))
-        self.clear_button.setFixedSize(40, 40)
-        self.clear_button.setHoverIcons(
-            QIcon(str(self.assets_images / "delete_red.png")),
-            QIcon(str(self.assets_images / "delete_white.png"))
+        #--- CLEAR BUTTON ---
+
+        clear_btn = AnimatedHoverButton()
+        clear_btn.setIconSize(QSize(36, 36))
+        clear_btn.setFixedSize(40, 40)
+        clear_btn.setHoverIcons(
+        QIcon(str(self.assets_images / "delete_red.png")),
+        QIcon(str(self.assets_images / "delete_white.png"))
         )
-        self.clear_button.clicked.connect(self._clear_text)
+        clear_btn.clicked.connect(self._clear_text)
 
+        self.clear_button = CornerWrapper(clear_btn)
 
-        # ===== ADD CONTACT BUTTON =====
-        self.add_contact_button = AnimatedHoverButton()
-        self.add_contact_button.setIconSize(QSize(36, 36))
-        self.add_contact_button.setFixedSize(40, 40)
-        self.add_contact_button.setHoverIcons(
-            QIcon(str(self.assets_images / "add_contact_red.png")),
-            QIcon(str(self.assets_images / "add_contact_white.png"))
+        #--- ADD CONTACT BUTTON ---
+
+        add_contact_btn = AnimatedHoverButton()
+        add_contact_btn.setIconSize(QSize(36, 36))
+        add_contact_btn.setFixedSize(40, 40)
+        add_contact_btn.setHoverIcons(
+        QIcon(str(self.assets_images / "add_contact_red.png")),
+        QIcon(str(self.assets_images / "add_contact_white.png"))
         )
-        self.add_contact_button.clicked.connect(self._open_add_contact_dialog)
+        add_contact_btn.clicked.connect(self._open_add_contact_dialog)
 
+        self.add_contact_button = CornerWrapper(add_contact_btn)
 
-        self.add_contact_button.setStyleSheet("""
-            QPushButton {
+        # --- estilos (se aplican AL BOTÓN INTERNO) ---
+
+        for btn in (copy_btn, clear_btn):
+            btn.setStyleSheet("""
+                QPushButton {
                 border: 2px solid #c31432;
-                border-radius: 20px;
+                border-radius: 6px;
                 background-color: #FBFBFB;
                 padding: 2px;
-            }
-            QPushButton:hover {
-                background-color: #ffe6eb;
-            }
-            QPushButton:pressed {
-                background-color: #ffccd5;
-                border-color: #ff2e55;
-            }
-        """)
-
-
-
-        for button in (self.copy_button, self.clear_button):
-            button.setStyleSheet("""
-                QPushButton {
-                    border: 2px solid #c31432;
-                    border-radius: 6px;
-                    background-color: #FBFBFB;
-                    padding: 2px;
                 }
                 QPushButton:hover {
-                    background-color: #ffe6eb;
+                background-color: #ffe6eb;
                 }
                 QPushButton:pressed {
-                    background-color: #ffccd5;
-                    border-color: #ff2e55;
+                background-color: #ffccd5;
+                border-color: #ff2e55;
                 }
+                """)
+
+        add_contact_btn.setStyleSheet("""
+            QPushButton {
+            border: 2px solid #c31432;
+            border-radius: 20px;
+            background-color: #FBFBFB;
+            padding: 2px;
+            }
+            QPushButton:hover {
+            background-color: #ffe6eb;
+            }
+            QPushButton:pressed {
+            background-color: #ffccd5;
+            border-color: #ff2e55;
+            }
             """)
+
+        # --- layout ---
 
         text_buttons_layout = QHBoxLayout()
         text_buttons_layout.addWidget(self.add_contact_button)
         text_buttons_layout.addStretch()
         text_buttons_layout.addWidget(self.copy_button)
         text_buttons_layout.addWidget(self.clear_button)
+
         panel_layout.addLayout(text_buttons_layout)
 
         # ===== OUTPUT TEXT =====
