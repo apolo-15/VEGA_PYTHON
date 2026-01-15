@@ -77,6 +77,11 @@ class HoverTitle(QWidget):
         """)
         self.main.adjustSize()
 
+        # colores para interpolación
+        self.base_color = QColor("#F62436")
+        self.hover_color = QColor("#A7142D")
+
+
         margin = 28
         w = self.main.width() + margin * 2
         h = self.main.height() + margin * 2
@@ -113,6 +118,22 @@ class HoverTitle(QWidget):
 
     def setHoverProgress(self, value):
         self._hover_progress = value
+
+        # interpolación de color del texto principal
+        r = int(self.base_color.red() +
+                (self.hover_color.red() - self.base_color.red()) * value)
+        g = int(self.base_color.green() +
+                (self.hover_color.green() - self.base_color.green()) * value)
+        b = int(self.base_color.blue() +
+                (self.hover_color.blue() - self.base_color.blue()) * value)
+
+        self.main.setStyleSheet(f"""
+            color: rgb({r}, {g}, {b});
+            background: transparent;
+            border: none;
+            letter-spacing: 2px;
+        """)
+
         self.update()
 
     hoverProgress = Property(float, getHoverProgress, setHoverProgress)
@@ -165,7 +186,7 @@ class HoverTitle(QWidget):
         alpha = int(220 * self._hover_progress)
         pen = painter.pen()
         pen.setWidth(5)
-        pen.setColor(QColor(246, 36, 54, alpha))
+        pen.setColor(QColor(167, 20, 45, alpha))
         painter.setPen(pen)
 
         # tamaño proporcional al texto
@@ -174,14 +195,14 @@ class HoverTitle(QWidget):
         # desplazamiento en la misma diagonal que el texto
         diag = int(18 * self._hover_progress)
 
-        # 🔴 ESQUINA SUPERIOR IZQUIERDA (referenciada al texto)
+        # ESQUINA SUPERIOR IZQUIERDA (referenciada al texto)
         x_tl = self.base_main_pos.x() - diag
         y_tl = self.base_main_pos.y() - diag
 
         painter.drawLine(x_tl, y_tl, x_tl + length, y_tl)
         painter.drawLine(x_tl, y_tl, x_tl, y_tl + length)
 
-        # 🔴 ESQUINA INFERIOR DERECHA (referenciada a la sombra)
+        # ESQUINA INFERIOR DERECHA (referenciada a la sombra)
         x_br = self.base_shadow_pos.x() + self.main.width() + diag
         y_br = self.base_shadow_pos.y() + self.main.height() + diag
 
@@ -196,7 +217,8 @@ class CornerWrapper(QWidget):
 
         self.button = button
         self.margin = margin
-        self._hover = False
+
+        self._opacity = 0.0
 
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMouseTracking(True)
@@ -210,28 +232,48 @@ class CornerWrapper(QWidget):
         button.setParent(self)
         button.move(margin, margin)
 
-    # ---- hover simple y fiable ----
-    def enterEvent(self, event):
-        self._hover = True
+        # animación de opacidad
+        self.anim_opacity = QPropertyAnimation(self, b"cornerOpacity", self)
+        self.anim_opacity.setDuration(140)
+        self.anim_opacity.setEasingCurve(QEasingCurve.OutCubic)
+
+    # ---- propiedad animada ----
+    def getCornerOpacity(self):
+        return self._opacity
+
+    def setCornerOpacity(self, value):
+        self._opacity = value
         self.update()
+
+    cornerOpacity = Property(float, getCornerOpacity, setCornerOpacity)
+
+    # ---- hover ----
+    def enterEvent(self, event):
+        self.anim_opacity.stop()
+        self.anim_opacity.setStartValue(self._opacity)
+        self.anim_opacity.setEndValue(1.0)
+        self.anim_opacity.start()
         super().enterEvent(event)
 
     def leaveEvent(self, event):
-        self._hover = False
-        self.update()
+        self.anim_opacity.stop()
+        self.anim_opacity.setStartValue(self._opacity)
+        self.anim_opacity.setEndValue(0.0)
+        self.anim_opacity.start()
         super().leaveEvent(event)
 
     # ---- paint esquinas ----
     def paintEvent(self, event):
-        if not self._hover:
+        if self._opacity <= 0.0:
             return
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
 
+        alpha = int(200 * self._opacity)
         pen = painter.pen()
         pen.setWidth(4)
-        pen.setColor(QColor(158, 16, 40))
+        pen.setColor(QColor(158, 16, 40, alpha))
         painter.setPen(pen)
 
         length = 14
@@ -257,6 +299,7 @@ class CornerWrapper(QWidget):
 
 
 
+
 # ANIMATED HOVER BUTTON CLASS
 class AnimatedHoverButton(QPushButton):
     def __init__(self, *args, **kwargs):
@@ -273,6 +316,13 @@ class AnimatedHoverButton(QPushButton):
 
         self._apply_base_style()
 
+        # parpadeo al pulsar
+        self._flash_opacity = 1.0
+        self.anim_flash = QPropertyAnimation(self, b"flashOpacity", self)
+        self.anim_flash.setDuration(180)
+        self.anim_flash.setEasingCurve(QEasingCurve.OutQuad)
+
+
     # ---------- SCALE ----------
     def getScale(self):
         return self._scale
@@ -282,6 +332,17 @@ class AnimatedHoverButton(QPushButton):
         self.update()
 
     scale = Property(float, getScale, setScale)
+
+    # ---------- FLASH ----------
+    def getFlashOpacity(self):
+        return self._flash_opacity
+
+    def setFlashOpacity(self, value):
+        self._flash_opacity = value
+        self.update()
+
+    flashOpacity = Property(float, getFlashOpacity, setFlashOpacity)
+
 
     # ---------- PUBLIC API ----------
     def setHoverIcons(self, base_icon: QIcon, hover_icon: QIcon):
@@ -318,6 +379,7 @@ class AnimatedHoverButton(QPushButton):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        painter.setOpacity(self._flash_opacity)
 
         w = self.width()
         h = self.height()
@@ -353,6 +415,15 @@ class AnimatedHoverButton(QPushButton):
                 );
             }
         """)
+    
+    def mousePressEvent(self, event):
+        self.anim_flash.stop()
+        self.anim_flash.setKeyValueAt(0.0, 1.0)
+        self.anim_flash.setKeyValueAt(0.5, 0.1)
+        self.anim_flash.setKeyValueAt(1.0, 1.0)
+        self.anim_flash.start()
+        super().mousePressEvent(event)
+
 
 
 
