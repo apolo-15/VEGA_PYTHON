@@ -540,6 +540,10 @@ class VegaUI(QMainWindow):
 
         self._create_interface()
 
+        # Background zoom animation state
+        self._background_zoom = 1.0
+        self._init_background_zoom_animation()
+
     def _create_interface(self):
         # ===== CENTRAL CONTAINER =====
         central = QWidget()
@@ -746,8 +750,10 @@ class VegaUI(QMainWindow):
         self.central_layout.addWidget(overlay)
 
     def resizeEvent(self, event):
-        self.background.resize(self.size())
+        self._update_background_pixmap()
         super().resizeEvent(event)
+
+
 
     # ===== PUBLIC API =====
     def show_text(self, text: str):
@@ -786,3 +792,68 @@ class VegaUI(QMainWindow):
 
     def _clear_text(self):
         self.output_text.clear()
+
+    # ---------- BACKGROUND ZOOM ----------
+    def _init_background_zoom_animation(self):
+        self.background_pixmap = QPixmap(
+            str(self.assets_images / "vega_background.png")
+        )
+
+        self.anim_background_zoom = QPropertyAnimation(
+            self, b"backgroundZoom", self
+        )
+        self.anim_background_zoom.setDuration(20000)  # 20 seconds
+        self.anim_background_zoom.setStartValue(1.0)
+        self.anim_background_zoom.setEndValue(1.1)
+        self.anim_background_zoom.setEasingCurve(QEasingCurve.InOutSine)
+
+        # Loop: zoom in -> zoom out
+        self.anim_background_zoom.finished.connect(
+            self._reverse_background_zoom
+        )
+        self.anim_background_zoom.start()
+
+    def _reverse_background_zoom(self):
+        start = self.anim_background_zoom.startValue()
+        end = self.anim_background_zoom.endValue()
+
+        self.anim_background_zoom.setStartValue(end)
+        self.anim_background_zoom.setEndValue(start)
+        self.anim_background_zoom.start()
+
+    def getBackgroundZoom(self):
+        return self._background_zoom
+
+    def setBackgroundZoom(self, value):
+        self._background_zoom = value
+        self._update_background_pixmap()
+
+    backgroundZoom = Property(float, getBackgroundZoom, setBackgroundZoom)
+
+    def _update_background_pixmap(self):
+        if self.background_pixmap.isNull():
+            return
+
+        # Ensure background label always fills the window
+        self.background.setGeometry(self.rect())
+
+        target_size = self.size()
+        zoomed_size = target_size * self._background_zoom
+
+        scaled = self.background_pixmap.scaled(
+            zoomed_size,
+            Qt.KeepAspectRatioByExpanding,
+            Qt.SmoothTransformation
+        )
+
+        # Center the cropped image
+        x = (scaled.width() - target_size.width()) // 2
+        y = (scaled.height() - target_size.height()) // 2
+
+        cropped = scaled.copy(
+            x, y, target_size.width(), target_size.height()
+        )
+
+        self.background.setPixmap(cropped)
+
+
