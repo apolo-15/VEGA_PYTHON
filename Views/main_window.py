@@ -55,7 +55,7 @@ class HoverTitle(QWidget):
 
         font = QFont("Segoe UI", 64, QFont.Bold)
 
-        # ---- sombra ----
+        # ---- TITLE SHADOW ----
         self.shadow = QLabel(text, self)
         self.shadow.setFont(font)
         self.shadow.setStyleSheet("""
@@ -66,7 +66,7 @@ class HoverTitle(QWidget):
         """)
         self.shadow.adjustSize()
 
-        # ---- texto principal ----
+        # ---- MAIN TEXT ----
         self.main = QLabel(text, self)
         self.main.setFont(font)
         self.main.setStyleSheet("""
@@ -76,6 +76,11 @@ class HoverTitle(QWidget):
             letter-spacing: 2px;
         """)
         self.main.adjustSize()
+
+        # INTERPOL COLOURS
+        self.base_color = QColor("#F62436")
+        self.hover_color = QColor("#A7142D")
+
 
         margin = 28
         w = self.main.width() + margin * 2
@@ -113,6 +118,22 @@ class HoverTitle(QWidget):
 
     def setHoverProgress(self, value):
         self._hover_progress = value
+
+        # MAIN TEXT COLOR INTERPOLATION
+        r = int(self.base_color.red() +
+                (self.hover_color.red() - self.base_color.red()) * value)
+        g = int(self.base_color.green() +
+                (self.hover_color.green() - self.base_color.green()) * value)
+        b = int(self.base_color.blue() +
+                (self.hover_color.blue() - self.base_color.blue()) * value)
+
+        self.main.setStyleSheet(f"""
+            color: rgb({r}, {g}, {b});
+            background: transparent;
+            border: none;
+            letter-spacing: 2px;
+        """)
+
         self.update()
 
     hoverProgress = Property(float, getHoverProgress, setHoverProgress)
@@ -165,28 +186,29 @@ class HoverTitle(QWidget):
         alpha = int(220 * self._hover_progress)
         pen = painter.pen()
         pen.setWidth(5)
-        pen.setColor(QColor(246, 36, 54, alpha))
+        pen.setColor(QColor(167, 20, 45, alpha))
         painter.setPen(pen)
 
-        # tamaño proporcional al texto
+        # SIZE OF THE CORNER LINES
         length = int(14 + 6 * self._hover_progress)
 
-        # desplazamiento en la misma diagonal que el texto
+        # DIAGONAL OFFSET
         diag = int(18 * self._hover_progress)
 
-        # 🔴 ESQUINA SUPERIOR IZQUIERDA (referenciada al texto)
+        # TOP LEFT CORNER (referenced to main text)
         x_tl = self.base_main_pos.x() - diag
         y_tl = self.base_main_pos.y() - diag
 
         painter.drawLine(x_tl, y_tl, x_tl + length, y_tl)
         painter.drawLine(x_tl, y_tl, x_tl, y_tl + length)
 
-        # 🔴 ESQUINA INFERIOR DERECHA (referenciada a la sombra)
+        # BOTTOM LEFT CORNER (referenced to shadow)
         x_br = self.base_shadow_pos.x() + self.main.width() + diag
         y_br = self.base_shadow_pos.y() + self.main.height() + diag
 
         painter.drawLine(x_br, y_br, x_br - length, y_br)
         painter.drawLine(x_br, y_br, x_br, y_br - length)
+
 
 
 # ANIMATED CORNER WRAPPER  CLASS
@@ -196,12 +218,13 @@ class CornerWrapper(QWidget):
 
         self.button = button
         self.margin = margin
-        self._hover = False
+
+        self._opacity = 0.0
 
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMouseTracking(True)
 
-        # tamaño del wrapper = botón + margen
+        # WRAPPER SIZE CALCULATION
         self.setFixedSize(
             button.width() + margin * 2,
             button.height() + margin * 2
@@ -210,28 +233,48 @@ class CornerWrapper(QWidget):
         button.setParent(self)
         button.move(margin, margin)
 
-    # ---- hover simple y fiable ----
-    def enterEvent(self, event):
-        self._hover = True
+        # OPACITY ANIMATION
+        self.anim_opacity = QPropertyAnimation(self, b"cornerOpacity", self)
+        self.anim_opacity.setDuration(140)
+        self.anim_opacity.setEasingCurve(QEasingCurve.OutCubic)
+
+    # ---- animated property ----
+    def getCornerOpacity(self):
+        return self._opacity
+
+    def setCornerOpacity(self, value):
+        self._opacity = value
         self.update()
+
+    cornerOpacity = Property(float, getCornerOpacity, setCornerOpacity)
+
+    # ---- hover ----
+    def enterEvent(self, event):
+        self.anim_opacity.stop()
+        self.anim_opacity.setStartValue(self._opacity)
+        self.anim_opacity.setEndValue(1.0)
+        self.anim_opacity.start()
         super().enterEvent(event)
 
     def leaveEvent(self, event):
-        self._hover = False
-        self.update()
+        self.anim_opacity.stop()
+        self.anim_opacity.setStartValue(self._opacity)
+        self.anim_opacity.setEndValue(0.0)
+        self.anim_opacity.start()
         super().leaveEvent(event)
 
-    # ---- paint esquinas ----
+    # ---- paint corners ----
     def paintEvent(self, event):
-        if not self._hover:
+        if self._opacity <= 0.0:
             return
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
 
+        alpha = int(200 * self._opacity)
         pen = painter.pen()
-        pen.setWidth(4)
-        pen.setColor(QColor(158, 16, 40))
+        pen.setWidth(3)
+        pen.setColor(QColor(158, 16, 40, alpha))
         painter.setPen(pen)
 
         length = 14
@@ -256,7 +299,6 @@ class CornerWrapper(QWidget):
 
 
 
-
 # ANIMATED HOVER BUTTON CLASS
 class AnimatedHoverButton(QPushButton):
     def __init__(self, *args, **kwargs):
@@ -266,12 +308,19 @@ class AnimatedHoverButton(QPushButton):
         self._icon_base: QIcon | None = None
         self._icon_hover: QIcon | None = None
 
-        # animación de escala
+        # SCALE ANIMATION
         self.anim_scale = QPropertyAnimation(self, b"scale", self)
         self.anim_scale.setDuration(100)
         self.anim_scale.setEasingCurve(QEasingCurve.OutBack)
 
         self._apply_base_style()
+
+        # PRESS FLASH ANIMATION
+        self._flash_opacity = 1.0
+        self.anim_flash = QPropertyAnimation(self, b"flashOpacity", self)
+        self.anim_flash.setDuration(180)
+        self.anim_flash.setEasingCurve(QEasingCurve.OutQuad)
+
 
     # ---------- SCALE ----------
     def getScale(self):
@@ -282,6 +331,17 @@ class AnimatedHoverButton(QPushButton):
         self.update()
 
     scale = Property(float, getScale, setScale)
+
+    # ---------- FLASH ----------
+    def getFlashOpacity(self):
+        return self._flash_opacity
+
+    def setFlashOpacity(self, value):
+        self._flash_opacity = value
+        self.update()
+
+    flashOpacity = Property(float, getFlashOpacity, setFlashOpacity)
+
 
     # ---------- PUBLIC API ----------
     def setHoverIcons(self, base_icon: QIcon, hover_icon: QIcon):
@@ -318,6 +378,7 @@ class AnimatedHoverButton(QPushButton):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        painter.setOpacity(self._flash_opacity)
 
         w = self.width()
         h = self.height()
@@ -353,7 +414,14 @@ class AnimatedHoverButton(QPushButton):
                 );
             }
         """)
-
+    
+    def mousePressEvent(self, event):
+        self.anim_flash.stop()
+        self.anim_flash.setKeyValueAt(0.0, 1.0)
+        self.anim_flash.setKeyValueAt(0.5, 0.1)
+        self.anim_flash.setKeyValueAt(1.0, 1.0)
+        self.anim_flash.start()
+        super().mousePressEvent(event)
 
 
 
@@ -450,7 +518,6 @@ class AnimatedVoiceButton(QPushButton):
 
 
 
-
 # MAIN WINDOW CLASS
 class VegaUI(QMainWindow):
     def __init__(self, assets_images: Path, assets_text: Path, on_text, on_voice):
@@ -472,6 +539,12 @@ class VegaUI(QMainWindow):
         self.setMinimumSize(1024, 700)
 
         self._create_interface()
+
+        # Background light animation state
+        self._background_light = 0.0
+        self._init_background_light_animation()
+
+
 
     def _create_interface(self):
         # ===== CENTRAL CONTAINER =====
@@ -576,7 +649,7 @@ class VegaUI(QMainWindow):
 
         self.add_contact_button = CornerWrapper(add_contact_btn)
 
-        # --- estilos (se aplican AL BOTÓN INTERNO) ---
+        # --- STYLES ---
 
         for btn in (copy_btn, clear_btn):
             btn.setStyleSheet("""
@@ -679,8 +752,74 @@ class VegaUI(QMainWindow):
         self.central_layout.addWidget(overlay)
 
     def resizeEvent(self, event):
-        self.background.resize(self.size())
+        self._update_background_pixmap()
         super().resizeEvent(event)
+
+
+    # ---------- BACKGROUND LIGHT ANIMATION ----------
+    def _init_background_light_animation(self):
+        base_pixmap = QPixmap(str(self.assets_images / "vega_background.png"))
+
+        self.background_base = base_pixmap
+        self.background_light = self._create_light_variant(base_pixmap)
+
+        self.anim_background_light = QPropertyAnimation(
+            self, b"backgroundLight", self
+        )
+        self.anim_background_light.setDuration(20000)
+        self.anim_background_light.setStartValue(0.0)
+        self.anim_background_light.setEndValue(1.0)
+        self.anim_background_light.setEasingCurve(QEasingCurve.InOutSine)
+
+        self.anim_background_light.finished.connect(
+            self._reverse_background_light
+        )
+        self.anim_background_light.start()
+
+
+    def _create_light_variant(self, pixmap: QPixmap) -> QPixmap:
+        image = pixmap.toImage()
+
+        for y in range(image.height()):
+            for x in range(image.width()):
+                color = QColor(image.pixel(x, y))
+                h, s, v, a = color.getHsv()
+
+                # Affect only red hues
+                if h != -1 and (h < 20 or h > 340):
+                    # Strong lightening toward white
+                    s = max(0, int(s * 0.6))      # reduce saturation
+                    v = min(255, int(v * 1.15))   # increase brightness
+
+                    color.setHsv(h, s, v, a)
+                    image.setPixelColor(x, y, color)
+
+        return QPixmap.fromImage(image)
+
+
+
+
+
+    def _reverse_background_light(self):
+        start = self.anim_background_light.startValue()
+        end = self.anim_background_light.endValue()
+
+        self.anim_background_light.setStartValue(end)
+        self.anim_background_light.setEndValue(start)
+        self.anim_background_light.start()
+
+
+    def getBackgroundLight(self):
+        return self._background_light
+
+
+    def setBackgroundLight(self, value):
+        self._background_light = value
+        self._update_background_pixmap()
+
+
+    backgroundLight = Property(float, getBackgroundLight, setBackgroundLight)
+
 
     # ===== PUBLIC API =====
     def show_text(self, text: str):
@@ -719,3 +858,31 @@ class VegaUI(QMainWindow):
 
     def _clear_text(self):
         self.output_text.clear()
+
+
+    def _update_background_pixmap(self):
+        self.background.setGeometry(self.rect())
+
+        base = self.background_base.scaled(
+            self.size(),
+            Qt.KeepAspectRatioByExpanding,
+            Qt.SmoothTransformation
+        )
+
+        light = self.background_light.scaled(
+            self.size(),
+            Qt.KeepAspectRatioByExpanding,
+            Qt.SmoothTransformation
+        )
+
+        result = QPixmap(base.size())
+        result.fill(Qt.transparent)
+
+        painter = QPainter(result)
+        painter.drawPixmap(0, 0, base)
+        painter.setOpacity(self._background_light)
+        painter.drawPixmap(0, 0, light)
+        painter.end()
+
+        self.background.setPixmap(result)
+
