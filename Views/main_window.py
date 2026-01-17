@@ -886,7 +886,3 @@ class VegaUI(QMainWindow):
 
         self.background.setPixmap(result)
 
-
-
-
-
